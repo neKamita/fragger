@@ -1,0 +1,231 @@
+services:
+  # PostgreSQL (Metadata)
+  fragger-postgres:
+    image: postgres:17-alpine
+    container_name: fragger-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_USER: fragger
+      POSTGRES_PASSWORD: password
+      POSTGRES_DB: fragger_core
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - fragger-net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U fragger -d fragger_core"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ClickHouse (Analytics)
+  fragger-clickhouse:
+    image: clickhouse/clickhouse-server:24.3
+    container_name: fragger-clickhouse
+    ports:
+      - "8123:8123" # HTTP
+      - "9000:9000" # Native
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./infra/clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql
+    networks:
+      - fragger-net
+
+  # RabbitMQ (Task Queue)
+  fragger-rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: fragger-rabbitmq
+    ports:
+      - "5672:5672" # AMQP
+      - "15672:15672" # Management UI
+    environment:
+      RABBITMQ_DEFAULT_USER: fragger
+      RABBITMQ_DEFAULT_PASS: password
+    networks:
+      - fragger-net
+
+  # Valkey (Redis alternative)
+  fragger-valkey:
+    image: valkey/valkey:8
+    container_name: fragger-valkey
+    ports:
+      - "6379:6379"
+    networks:
+      - fragger-net
+
+  # MinIO (S3 Object Storage)
+  fragger-minio:
+    image: minio/minio:latest
+    container_name: fragger-minio
+    ports:
+      - "9001:9000" # API
+      - "9002:9001" # Console
+    environment:
+      MINIO_ROOT_USER: fragger
+      MINIO_ROOT_PASSWORD: password
+    command: server /data --console-address ":9001"
+    volumes:
+      - minio_data:/data
+    networks:
+      - fragger-net
+
+  # Nginx (Reverse Proxy)
+  fragger-nginx:
+    image: nginx:alpine
+    container_name: fragger-nginx
+    ports:
+      - "80:80"
+    volumes:
+      - ./infra/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - go-analytics
+      - go-match
+      - go-replay
+      - go-export
+    networks:
+      - fragger-net
+
+  # Go Analytics Service
+  go-analytics:
+    build: ./backend/go-analytics
+    container_name: fragger-go-analytics
+    ports:
+      - "8081:8081"
+    environment:
+      SERVER_PORT: "8081"
+      CLICKHOUSE_ADDR: fragger-clickhouse:9000
+    depends_on:
+      - fragger-clickhouse
+    networks:
+      - fragger-net
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8081/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Go Match Service
+  go-match:
+    build: ./backend/go-match
+    container_name: fragger-go-match
+    ports:
+      - "8083:8083"
+    environment:
+      SERVER_PORT: "8083"
+      POSTGRES_URL: postgres://fragger:password@fragger-postgres:5432/fragger_core?sslmode=disable
+    depends_on:
+      fragger-postgres:
+        condition: service_healthy
+    networks:
+      - fragger-net
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8083/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Go Replay Service (WebSocket)
+  go-replay:
+    build: ./backend/go-replay
+    container_name: fragger-go-replay
+    ports:
+      - "8082:8082"
+    environment:
+      SERVER_PORT: "8082"
+      VALKEY_ADDR: fragger-valkey:6379
+    depends_on:
+      - fragger-valkey
+    networks:
+      - fragger-net
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8082/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Go Export Service
+  go-export:
+    build: ./backend/go-export
+    container_name: fragger-go-export
+    ports:
+      - "8084:8084"
+    environment:
+      SERVER_PORT: "8084"
+      MINIO_ENDPOINT: fragger-minio:9000
+      MINIO_ACCESS_KEY: fragger
+      MINIO_SECRET_KEY: password
+    depends_on:
+      - fragger-minio
+    networks:
+      - fragger-net
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8084/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Frontend
+  fragger-frontend:
+    build: ./frontend
+    container_name: fragger-frontend
+    ports:
+      - "3001:80"
+    networks:
+      - fragger-net
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  # Prometheus (Metrics Collection)
+  fragger-prometheus:
+    image: prom/prometheus:latest
+    container_name: fragger-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./infra/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus_data:/prometheus
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--web.enable-lifecycle"
+    networks:
+      - fragger-net
+
+  # Grafana (Dashboards)
+  fragger-grafana:
+    image: grafana/grafana:latest
+    container_name: fragger-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: password
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./infra/grafana/provisioning:/etc/grafana/provisioning:ro
+    depends_on:
+      - fragger-prometheus
+    networks:
+      - fragger-net
+
+networks:
+  fragger-net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  clickhouse_data:
+  minio_data:
+  prometheus_data:
+  grafana_data:

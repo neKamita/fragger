@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: app-config
+  namespace: fragger
+data:
+  # Database URLs
+  POSTGRES_URL: "postgres://fragger:password@postgres:5432/fragger_core?sslmode=disable"
+  CLICKHOUSE_ADDR: "clickhouse:9000"
+  RABBITMQ_URL: "amqp://fragger:password@rabbitmq:5672/"
+  VALKEY_ADDR: "valkey:6379"
+  MINIO_ENDPOINT: "minio:9000"
+
+  # Service URLs (internal)
+  JAVA_CORE_URL: "http://java-core:8080"
+  GO_ANALYTICS_URL: "http://go-analytics:8081"
+  GO_REPLAY_URL: "http://go-replay:8082"
+  GO_MATCH_URL: "http://go-match:8083"
+  GO_EXPORT_URL: "http://go-export:8084"
+
+  # Server ports
+  GO_ANALYTICS_PORT: "8081"
+  GO_REPLAY_PORT: "8082"
+  GO_MATCH_PORT: "8083"
+  GO_EXPORT_PORT: "8084"

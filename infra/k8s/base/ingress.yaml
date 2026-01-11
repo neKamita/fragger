@@ -1,0 +1,91 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: fragger-ingress
+  namespace: fragger
+  annotations:
+    kubernetes.io/ingress.class: nginx
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
+    # WebSocket support
+    nginx.ingress.kubernetes.io/websocket-services: "go-replay"
+spec:
+  rules:
+    - host: fragger.local # Change for production
+      http:
+        paths:
+          # Frontend
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: frontend
+                port:
+                  number: 80
+
+          # Java Core API
+          - path: /api/v1/demos
+            pathType: Prefix
+            backend:
+              service:
+                name: java-core
+                port:
+                  number: 8080
+          - path: /api/v1/users
+            pathType: Prefix
+            backend:
+              service:
+                name: java-core
+                port:
+                  number: 8080
+          - path: /api/v1/auth
+            pathType: Prefix
+            backend:
+              service:
+                name: java-core
+                port:
+                  number: 8080
+
+          # Go Analytics API
+          - path: /api/v1/analytics
+            pathType: Prefix
+            backend:
+              service:
+                name: go-analytics
+                port:
+                  number: 8081
+          - path: /api/v1/players
+            pathType: Prefix
+            backend:
+              service:
+                name: go-analytics
+                port:
+                  number: 8081
+
+          # Go Match API
+          - path: /api/v1/matches
+            pathType: Prefix
+            backend:
+              service:
+                name: go-match
+                port:
+                  number: 8083
+
+          # Go Export API
+          - path: /api/v1/export
+            pathType: Prefix
+            backend:
+              service:
+                name: go-export
+                port:
+                  number: 8084
+
+          # WebSocket
+          - path: /ws
+            pathType: Prefix
+            backend:
+              service:
+                name: go-replay
+                port:
+                  number: 8082

@@ -1,0 +1,27 @@
+apiVersion: 1
+
+datasources:
+  - name: Prometheus
+    type: prometheus
+    access: proxy
+    url: http://fragger-prometheus:9090
+    isDefault: true
+    editable: false
+
+  - name: PostgreSQL
+    type: postgres
+    url: fragger-postgres:5432
+    database: fragger_core
+    user: fragger
+    secureJsonData:
+      password: password
+    jsonData:
+      sslmode: disable
+    editable: false
+
+  - name: ClickHouse
+    type: grafana-clickhouse-datasource
+    url: http://fragger-clickhouse:8123
+    jsonData:
+      defaultDatabase: fragger
+    editable: false
